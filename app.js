@@ -2039,9 +2039,12 @@ async function backup(kind) {
   );
 }
 function restore(kind, verifyOnly = false) {
+  let chosen = null;
   popup(
     (verifyOnly ? "Verify · " : "Restore · ") + labels[kind],
-    `<p>Choose an encrypted .sb or .txt backup. For older files, choose Health & photos for SB-A, or Intimacy for SB-B.</p><input type=file id=file><details><summary>Or paste an encrypted backup</summary><textarea id="pastedBackup" aria-label="Paste encrypted backup" rows="3" wrap="off" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="width:100%;font-size:16px"></textarea></details>` +
+    `<label>Choose a text backup (.txt)<input type="file" id="textBackup" accept=".txt,text/plain"></label>
+     <div id="dropBackup" style="border:2px dashed var(--blue);border-radius:12px;padding:20px 10px;text-align:center;overflow-wrap:anywhere;margin-bottom:12px" role="status">Or drag your backup here from Files</div>
+     <details><summary>Other files (.sb or any type)</summary><input aria-label="All backup files" type="file" id="file"><p>Use Health & photos for SB-A, or Intimacy for SB-B.</p></details><details><summary>Or paste an encrypted backup</summary><textarea id="pastedBackup" aria-label="Paste encrypted backup" rows="3" wrap="off" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="width:100%;font-size:16px"></textarea></details>` +
       field(
         "Original passphrase",
         "secret",
@@ -2051,7 +2054,7 @@ function restore(kind, verifyOnly = false) {
       ),
     async () => {
       const state = verifyOnly ? null : await snapshot(kind);
-      const selected = $("#file").files[0],
+      const selected = chosen,
         pasted = $("#pastedBackup").value.trim();
       if (!!selected === !!pasted)
         throw Error("Choose one file or paste one encrypted backup.");
@@ -2099,10 +2102,42 @@ function restore(kind, verifyOnly = false) {
     verifyOnly ? "Verify without restoring" : "Verify & review",
     false,
   );
-  const pastedField = $("#pastedBackup");
+  const pastedField = $("#pastedBackup"),
+    zone = $("#dropBackup"),
+    pickers = [$("#textBackup"), $("#file")];
+  const choose = (file) => {
+    chosen = file?.size ? file : null;
+    pastedField.value = "";
+    for (const input of pickers) if (input.files[0] !== file) input.value = "";
+    zone.textContent = chosen
+      ? chosen.name + " · " + Math.ceil(chosen.size / 1024) + " KB selected"
+      : "No readable file. Choose or drop one backup.";
+  };
+  for (const picker of pickers) picker.onchange = () => choose(picker.files[0]);
+  pastedField.oninput = () => {
+    for (const input of pickers) input.value = "";
+    chosen = null;
+    zone.textContent = pastedField.value.trim()
+      ? "Using pasted backup"
+      : "Or drag your backup here from Files";
+  };
+  zone.ondragover = (event) => {
+    event.preventDefault();
+    zone.style.borderStyle = "solid";
+  };
+  zone.ondragleave = () => {
+    zone.style.borderStyle = "dashed";
+  };
+  zone.ondrop = (event) => {
+    event.preventDefault();
+    zone.style.borderStyle = "dashed";
+    const files = event.dataTransfer?.files;
+    choose(files?.length === 1 ? files[0] : null);
+  };
   modal.addEventListener(
     "close",
     () => {
+      chosen = null;
       pastedField.value = "";
     },
     { once: true },
