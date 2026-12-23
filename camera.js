@@ -77,7 +77,7 @@ export function camera({ poses, pose, save, upload, notify }) {
    </div>
  </div>
  <div class="copy-option" hidden><label><input id="copyToPhotos" type="checkbox"> Also save to Photos</label>
- <small>Tap Save Image when prompted. This copy is outside the vault and may sync to iCloud.</small></div>
+ <small>Press and hold the next preview to save a copy. This copy is outside the vault and may sync to iCloud.</small></div>
  <div class="strip review-tools" hidden><button id="retake">Retake</button><button class="primary" id="confirmPhoto">Save photo</button></div>
  <div class="strip error-tools" hidden><button id="retry">Retry</button><button id="useUpload">Upload photo</button></div>
  <small>Test images only · Only the photo is saved, without guides.</small>`;
