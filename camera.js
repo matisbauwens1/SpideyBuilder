@@ -80,7 +80,7 @@ export function camera({ poses, pose, save, upload, notify }) {
  <small>Press and hold the next preview to save a copy. This copy is outside the vault and may sync to iCloud.</small></div>
  <div class="strip review-tools" hidden><button id="retake">Retake</button><button class="primary" id="confirmPhoto">Save photo</button></div>
  <div class="strip error-tools" hidden><button id="retry">Retry</button><button id="useUpload">Upload photo</button></div>
- <small>Test images only · Only the photo is saved, without guides.</small>`;
+ <small>Pose guides stay out of the saved photo.</small>`;
   document.body.append(dialog);
   const el = (s) => dialog.querySelector(s),
     video = el("video"),

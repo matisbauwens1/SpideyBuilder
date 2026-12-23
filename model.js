@@ -154,3 +154,40 @@ export function deadlineLabel(g, date = today()) {
   if (g.deadline < date) return "Overdue · " + formatted;
   return "Due " + formatted;
 }
+
+// Start the history of active habits today. Keep future schedules and archives.
+export function freshHealth(current, date = today()) {
+  const clean = initial();
+  clean.habits = current.habits.map((h) => ({
+    ...h,
+    start: h.start > date ? h.start : date,
+    ...(h.end ? { end: date } : {}),
+  }));
+  clean.goals = current.goals.map((g) => ({ ...g, now: 0 }));
+  clean.metrics = [...current.metrics];
+  clean.hidden = [...current.hidden];
+  clean.collapse = current.collapse;
+  clean.light = current.light;
+  return clean;
+}
+export function recordVerification(preferences, kind, health, date = today()) {
+  const verified = (preferences.verified ??= {});
+  verified[kind] = date;
+  if (kind === "all")
+    preferences.includesSunday =
+      weekday(date) === 6 && health.checks.includes(date);
+}
+export function sundayReminder(
+  health,
+  preferences,
+  date = today(),
+  time = hour(),
+) {
+  if (weekday(date) !== 6) return false;
+  const checked = health.checks.includes(date);
+  if (!checked && time < 9) return false;
+  return (
+    preferences.verified?.all !== date ||
+    (checked && !preferences.includesSunday)
+  );
+}

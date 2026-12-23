@@ -44,6 +44,9 @@ import {
   monday,
   days,
   initial,
+  freshHealth,
+  recordVerification,
+  sundayReminder,
   val,
   skip,
   due,
@@ -161,6 +164,7 @@ function popup(title, body, save, label = "Save", persist = true) {
     });
   };
   if (!modal.open) modal.showModal();
+  modal.scrollTop = 0;
 }
 let device = { mode: 1 },
   deviceId,
@@ -952,7 +956,10 @@ function measure(weight = false) {
   const list = weight ? ["Weight"] : data.metrics;
   popup(
     weight ? "Log weight" : "Measurements",
-    field("Date", "day", today(), "date", 'required max="' + today() + '"') +
+    (!weight && weekday(today()) === 6
+      ? '<p class="sb-note">After saving your check-in, export and verify a full backup to include today’s measurements.</p>'
+      : "") +
+      field("Date", "day", today(), "date", 'required max="' + today() + '"') +
       list
         .map((s, i) =>
           field(
@@ -1028,6 +1035,13 @@ function compare() {
   );
 }
 const signed = (n) => (n > 0 ? "+" : "") + n.toFixed(2);
+function refreshReminder() {
+  const note = $("#sundayBackup");
+  if (note && unlocked && !locking && data && !document.hidden)
+    note.hidden = !sundayReminder(data, device);
+}
+setInterval(refreshReminder, 30000);
+document.addEventListener("visibilitychange", refreshReminder);
 function quick() {
   const d = today(),
     done = data.checks.some((x) => x >= monday(d) && x <= d);
@@ -1042,7 +1056,12 @@ function quick() {
           : "Sun 09:00 · Check‑in",
       () => measure(),
     ) +
-    "</div>"
+    "</div>" +
+    ('<div class="sb-note" id="sundayBackup" ' +
+      (sundayReminder(data, device, d, hour()) ? "" : "hidden") +
+      "><strong>Sunday backup</strong><p>Save your check-in first, then export and verify a full backup.</p>" +
+      button("Backups & export", backupPanel, "blue") +
+      "</div>")
   );
 }
 function goalEdit(g) {
@@ -1734,7 +1753,7 @@ function addPhoto(selected = photoPose) {
     "Upload photo",
     field("Date", "day", today(), "date", 'required max="' + today() + '"') +
       select("pose", poses, selected) +
-      '<input type=file id=image accept="image/*" required><p>Use a fictional test image. It will be resized and re-encoded as JPEG before encryption.</p>',
+      '<input type=file id=image accept="image/*" required><p>Your photo is resized and encrypted on this device.</p>',
     async () => {
       const file = $("#image").files[0];
       if (!file || file.size > 20000000)
@@ -2038,13 +2057,38 @@ async function backup(kind) {
     { once: true },
   );
 }
+function lastVerified(kind = "all") {
+  const date = device.verified?.[kind];
+  return date
+    ? "Last verified on this device · " + esc(date)
+    : "No verification date recorded yet";
+}
+async function rememberVerification(kind, health) {
+  const update = (d) => recordVerification(d, kind, health);
+  try {
+    if (!storageReady) throw Error();
+    device = await deviceRecord(deviceId, update);
+    return "";
+  } catch {
+    update(device);
+    return " Verification date available for this session only.";
+  }
+}
 function restore(kind, verifyOnly = false) {
   let chosen = null;
   popup(
     (verifyOnly ? "Verify · " : "Restore · ") + labels[kind],
-    `<label>Choose a text backup (.txt)<input type="file" id="textBackup" accept=".txt,text/plain"></label>
-     <div id="dropBackup" style="border:2px dashed var(--blue);border-radius:12px;padding:20px 10px;text-align:center;overflow-wrap:anywhere;margin-bottom:12px" role="status">Or drag your backup here from Files</div>
-     <details><summary>Other files (.sb or any type)</summary><input aria-label="All backup files" type="file" id="file"><p>Use Health & photos for SB-A, or Intimacy for SB-B.</p></details><details><summary>Or paste an encrypted backup</summary><textarea id="pastedBackup" aria-label="Paste encrypted backup" rows="3" wrap="off" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="width:100%;font-size:16px"></textarea></details>` +
+    (isAppleMobile()
+      ? "<p>Open Files. Hold your backup and drag it slightly. Keep holding it while you switch back here with another finger, then drop it below.</p>"
+      : "") +
+      `
+     <div id="dropBackup" style="border:2px dashed var(--blue);border-radius:12px;padding:20px 10px;text-align:center;overflow-wrap:anywhere;margin-bottom:12px" role="status">Drop your backup here from Files</div>
+     ` +
+      (isAppleMobile()
+        ? '<details><summary>Other ways to open a backup</summary><div class="sb-inset"><label>Text file<input type="file" id="textBackup" accept=".txt,text/plain"></label>'
+        : "") +
+      `<label>Choose a backup (.sb or .txt)<input aria-label="All backup files" type="file" id="file"></label><p>Use Health & photos for SB-A, or Intimacy for SB-B.</p><details><summary>Or paste an encrypted backup</summary><textarea id="pastedBackup" aria-label="Paste encrypted backup" rows="3" wrap="off" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="width:100%;font-size:16px"></textarea></details>` +
+      (isAppleMobile() ? "</div></details>" : "") +
       field(
         "Original passphrase",
         "secret",
@@ -2071,7 +2115,12 @@ function restore(kind, verifyOnly = false) {
         .filter(Boolean)
         .join(", ");
       if (verifyOnly) {
-        alert("Backup verified. " + details + ". No records were changed.");
+        const note = await rememberVerification(kind, d);
+        if (locking) return;
+        render();
+        alert(
+          "Backup verified. " + details + ". No records were changed." + note,
+        );
         return;
       }
       if (
@@ -2096,15 +2145,17 @@ function restore(kind, verifyOnly = false) {
         restored.images,
         state.health?.value.photos.map((p) => p.key) || [],
       );
+      const note = await rememberVerification(kind, d);
+      if (locking) return;
       await go(page);
-      toast("Restored on this device.");
+      toast("Restored on this device." + note);
     },
     verifyOnly ? "Verify without restoring" : "Verify & review",
     false,
   );
   const pastedField = $("#pastedBackup"),
     zone = $("#dropBackup"),
-    pickers = [$("#textBackup"), $("#file")];
+    pickers = [$("#textBackup"), $("#file")].filter(Boolean);
   const choose = (file) => {
     chosen = file?.size ? file : null;
     pastedField.value = "";
@@ -2119,7 +2170,7 @@ function restore(kind, verifyOnly = false) {
     chosen = null;
     zone.textContent = pastedField.value.trim()
       ? "Using pasted backup"
-      : "Or drag your backup here from Files";
+      : "Drop your backup here from Files";
   };
   zone.ondragover = (event) => {
     event.preventDefault();
@@ -2149,38 +2200,120 @@ async function backupPanel() {
   const usage = estimate
     ? Math.ceil(estimate.usage / 1048576) + " MB used on this site. "
     : "";
+  const backupCard = (k, description) =>
+    card(
+      heading(labels[k]) +
+        "<p>" +
+        description +
+        "</p><p class=blue>" +
+        lastVerified(k) +
+        "</p><div class=strip>" +
+        button("Export", () => backup(k), "primary") +
+        button("Verify", () => restore(k, true), "blue") +
+        button("Restore", () => restore(k)) +
+        "</div>",
+    );
   popup(
     "Backups & export",
-    "<p>" +
-      usage +
-      "Removing website data can erase this vault. Keep an encrypted copy on another device.</p>" +
-      Object.entries(labels)
-        .map(([k, label]) =>
-          card(
-            heading(label) +
-              "<p>" +
-              (k === "all"
-                ? "Everything, including Intimacy and photos. "
-                : k === "health"
-                  ? "Excludes Intimacy. "
-                  : "Separate private records. ") +
-              "</p><div class=strip>" +
-              button("Export", () => backup(k), "blue") +
-              button("Verify", () => restore(k, true)) +
-              button("Restore", () => restore(k)) +
-              "</div>",
-          ),
-        )
-        .join("") +
-      "<p>Readable exports leave the encrypted vault. They exclude photos and Intimacy.</p>" +
+    backupCard("all", "All records, photos and Intimacy.") +
+      (isAppleMobile()
+        ? "<p>Export with your Save SpideyBuilder shortcut. Drag the saved file into Verify to check it without changing your records.</p>"
+        : "<p>Download the encrypted file, then use Verify to check the saved copy.</p>") +
+      "<details><summary>Separate backups</summary>" +
+      backupCard("health", "Excludes Intimacy.") +
+      backupCard("intimacy", "Only private entries.") +
+      "</details>" +
+      "<details><summary>Readable exports & summary</summary><div class=sb-inset><p>Unencrypted. Excludes photos and Intimacy.</p>" +
       row(
         button("Health JSON", () => exportHealth(false)),
         button("Measurements CSV", () => exportHealth(true)),
       ) +
       button("Preview weekly summary", reviewText, "access-open") +
-      "<p>Confirm downloads in Files. A download request alone does not confirm the file was saved.</p>",
+      "</div></details>" +
+      "<p>" +
+      usage +
+      "Verification dates show when you checked a file. Keep a second encrypted copy off this device.</p>",
     () => {},
     "Done",
+    false,
+  );
+}
+async function freshPanel() {
+  const state = await snapshot("all");
+  if (locking) return;
+  const h = state.health.value;
+  popup(
+    "Fresh start",
+    "<p>Clear <b>all history on this device</b>, including any real records. This cannot distinguish test entries.</p>" +
+      '<div class="sb-note">' +
+      Object.keys(h.logs).length +
+      " habit log dates · " +
+      Object.keys(h.measure).length +
+      " measurement dates · " +
+      h.checks.length +
+      " check-ins · " +
+      h.photos.length +
+      " photos · " +
+      state.intimacy.value.length +
+      " private entries</div>" +
+      "<p>Keeps your habits, schedules, archives, measurement names, goals, settings and passphrase. Active habits start today unless scheduled later. Goal progress resets to zero.</p>" +
+      "<p>Files and Photos copies stay untouched. Export and verify a full backup first if you need to recover these records.</p>" +
+      field(
+        "Vault passphrase",
+        "resetPass",
+        "",
+        "password",
+        'required autocomplete="current-password"',
+      ) +
+      field(
+        "Type RESET to continue",
+        "resetWord",
+        "",
+        "text",
+        'required pattern="RESET" autocapitalize="characters" autocomplete="off"',
+      ),
+    async () => {
+      if (get("resetWord") !== "RESET") throw Error("Type RESET to continue.");
+      const current = await read("health");
+      if (current.rev !== state.health.rev)
+        throw Error("Records changed. Reopen Fresh start to review them.");
+      try {
+        await confirmedKey(get("resetPass"), current);
+      } catch {
+        throw Error("Passphrase incorrect. Nothing cleared.");
+      }
+      if (
+        locking ||
+        !confirm(
+          "Clear all logged records, photos and private entries on this device and reset goal progress? This cannot be undone inside the app.",
+        )
+      )
+        return;
+      const clean = freshHealth(h);
+      const records = {
+        health: {
+          body: await pack(vault, "health", clean),
+          rev: state.health.rev,
+        },
+        intimacy: {
+          body: await pack(vault, "intimacy", []),
+          rev: state.intimacy.rev,
+        },
+      };
+      if (locking) return;
+      await commit(
+        records,
+        new Map(),
+        h.photos.map((p) => p.key),
+      );
+      if (locking) return;
+      channel?.postMessage({ id: deviceId, settings: true });
+      metric = photoPose = 0;
+      from = to = left = right = "";
+      await go(0);
+      toast("Fresh start complete. Your habits and settings are ready.");
+    },
+    "Clear all history",
     false,
   );
 }
@@ -2247,6 +2380,9 @@ $("#settings").onclick = () => {
       button("Security", securityPanel, "blue"),
     ) +
       button("Backups & export", backupPanel, "access-open") +
+      "<p>Full vault · " +
+      lastVerified() +
+      "</p>" +
       "<p>Europe/Brussels · Monday start · Metric</p>" +
       (!isolated
         ? [
@@ -2276,7 +2412,12 @@ $("#settings").onclick = () => {
             )
             .join("")
         : "") +
-      "<p>Stored locally · " +
+      (isolated
+        ? ""
+        : '<details><summary>Manage data</summary><div class="sb-inset">' +
+          button("Fresh start", freshPanel, "access-open") +
+          "<p>Review what will be cleared before confirming.</p></div></details>") +
+      "<p>SpideyBuilder v1.0.0 · " +
       (offlineReady ? "Offline ready" : "Offline setup pending") +
       "</p>",
     () => {

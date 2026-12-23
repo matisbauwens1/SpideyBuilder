@@ -1148,3 +1148,8 @@ select:not([multiple]),
 .access-consent input {
   flex-shrink: 0;
 }
+.sb-inset { padding: 0 14px 14px; }
+.sb-note {margin:12px 0;padding:14px;line-height:1.45;border-left:3px solid var(--blue);border-radius:8px;background:#508dff16;}
+.sb-note p {margin:5px 0 10px;}
+dialog form > details + button {margin-top:12px}
+#dropBackup {background:#508dff10;line-height:1.5;}
