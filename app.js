@@ -2417,7 +2417,7 @@ $("#settings").onclick = () => {
         : '<details><summary>Manage data</summary><div class="sb-inset">' +
           button("Fresh start", freshPanel, "access-open") +
           "<p>Review what will be cleared before confirming.</p></div></details>") +
-      "<p>SpideyBuilder v1.0.0 · " +
+      "<p>SpideyBuilder v1.0.1 · " +
       (offlineReady ? "Offline ready" : "Offline setup pending") +
       "</p>",
     () => {
@@ -2434,7 +2434,6 @@ $("#settings").onclick = () => {
 let offlineReady = false;
 const markReady = () => {
   offlineReady = true;
-  $("#status").textContent = "Offline ready";
 };
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker
