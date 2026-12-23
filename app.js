@@ -1,5 +1,5 @@
 import { read, photo, commit } from "./storage.js";
-import { archive, recover } from "./archive.js";
+import { archive, recover, portableBackup } from "./archive.js";
 let pendingImages = new Map();
 import {
   modes,
@@ -1953,31 +1953,76 @@ async function backup(kind) {
     "-" +
     today() +
     ".sb";
+  const mobile = isAppleMobile();
+  const file = mobile
+    ? await portableBackup(blob, filename)
+    : new File([blob], filename, { type: blob.type });
+  if (locking) return;
+  const url = URL.createObjectURL(file);
+  const canSend =
+    mobile &&
+    typeof navigator.share === "function" &&
+    (!navigator.canShare || navigator.canShare({ files: [file] }));
   popup(
     "Backup ready",
     "<p>" +
       labels[kind] +
-      " · " +
-      (blob.size < 1048576
-        ? Math.ceil(blob.size / 1024) + " KB"
-        : (blob.size / 1048576).toFixed(2) + " MB") +
-      " · Encrypted</p><p>Keep this file and the original passphrase separately. Choose On My iPhone for local storage, or transfer a copy to a trusted device.</p>",
-    async () => {
-      download(blob, filename);
-      if (storageReady)
-        device = await deviceRecord(deviceId, (d) => {
-          d[kind + "Export"] = today();
-        });
-      toast("Check Files to confirm your backup was saved.");
-    },
-    "Download .sb",
+      " · Encrypted · " +
+      Math.ceil(file.size / 1024) +
+      " KB</p><p>" +
+      esc(file.name) +
+      "</p>" +
+      (canSend
+        ? '<button type="button" class="primary" id="sendBackup">Save to Files</button><p>In the menu, select Save to Files → On My iPhone → Save.</p>'
+        : "") +
+      '<a style="display:block;padding:14px 0;color:var(--blue);text-decoration:underline" id="backupLink">Download ' +
+      (mobile ? "encrypted .txt" : ".sb") +
+      "</a>" +
+      '<p id="fileStatus" role="status">' +
+      (mobile
+        ? "The text file contains your encrypted backup. Keep it unchanged. If sharing is blank, press and hold the download link and choose Download Linked File if available. "
+        : "") +
+      "Check Files → Browse → Downloads. Downloads may sync to iCloud.</p>" +
+      "<p>Choose Done, then use Verify in Backups & export to check the saved file. Keep your passphrase separately.</p>",
+    () => {},
+    "Done",
     false,
   );
+  const anchor = $("#backupLink");
+  anchor.href = url;
+  anchor.download = file.name;
+  modal.addEventListener(
+    "close",
+    () => {
+      URL.revokeObjectURL(url);
+      anchor.removeAttribute("href");
+      const btn = modal.querySelector("#sendBackup");
+      if (btn) btn.onclick = null;
+    },
+    { once: true },
+  );
+  if (canSend) {
+    const send = $("#sendBackup"),
+      status = $("#fileStatus");
+    send.onclick = async () => {
+      send.disabled = true;
+      try {
+        await navigator.share({ files: [file] });
+        status.textContent =
+          "Check Files for " + file.name + ". Use Verify to confirm the copy.";
+      } catch {
+        status.textContent =
+          "Save not confirmed. Press and hold the download link, then check Files → Browse → Downloads.";
+      } finally {
+        send.disabled = false;
+      }
+    };
+  }
 }
-function restore(kind) {
+function restore(kind, verifyOnly = false) {
   popup(
-    "Restore · " + labels[kind],
-    "<p>Choose an encrypted backup. For older files, choose Health & photos for SB-A, or Intimacy for SB-B.</p><input required type=file id=file>" +
+    (verifyOnly ? "Verify · " : "Restore · ") + labels[kind],
+    "<p>Choose an encrypted .sb or .sb.txt backup. For older files, choose Health & photos for SB-A, or Intimacy for SB-B.</p><input required type=file id=file>" +
       field(
         "Original passphrase",
         "secret",
@@ -1986,7 +2031,7 @@ function restore(kind) {
         'required autocomplete="off"',
       ),
     async () => {
-      const state = await snapshot(kind);
+      const state = verifyOnly ? null : await snapshot(kind);
       const file = $("#file").files[0];
       const restored = await recover(file, get("secret"), kind, vault);
       if (locking) return;
@@ -1999,6 +2044,10 @@ function restore(kind) {
       ]
         .filter(Boolean)
         .join(", ");
+      if (verifyOnly) {
+        alert("Backup verified. " + details + ". No records were changed.");
+        return;
+      }
       if (
         !confirm(
           "Replace " +
@@ -2024,7 +2073,7 @@ function restore(kind) {
       await go(page);
       toast("Restored on this device.");
     },
-    "Verify & review",
+    verifyOnly ? "Verify without restoring" : "Verify & review",
     false,
   );
 }
@@ -2049,14 +2098,11 @@ async function backupPanel() {
                 : k === "health"
                   ? "Excludes Intimacy. "
                   : "Separate private records. ") +
-              (device[k + "Export"]
-                ? "Last download requested " + esc(device[k + "Export"])
-                : "No download requested yet.") +
-              "</p>" +
-              row(
-                button("Export", () => backup(k), "blue"),
-                button("Restore", () => restore(k)),
-              ),
+              "</p><div class=strip>" +
+              button("Export", () => backup(k), "blue") +
+              button("Verify", () => restore(k, true)) +
+              button("Restore", () => restore(k)) +
+              "</div>",
           ),
         )
         .join("") +

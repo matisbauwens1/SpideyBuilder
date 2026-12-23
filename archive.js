@@ -108,7 +108,30 @@ export async function archive(v, kind, data, entries, loadPhoto) {
     { type: "application/octet-stream" },
   );
 }
+// Transport only. Everything after the marker is the already encrypted SB2 file.
+const prefix = "SB2-TEXT\n";
+const block = 192 * 1024;
+export async function portableBackup(blob, name) {
+  const parts = [prefix];
+  for (let i = 0; i < blob.size; i += block) {
+    parts.push(
+      encode(new Uint8Array(await blob.slice(i, i + block).arrayBuffer())),
+    );
+  }
+  return new File(parts, name + ".txt", { type: "text/plain" });
+}
+async function fromText(file) {
+  const parts = [];
+  for (let i = prefix.length; i < file.size; i += (block * 4) / 3) {
+    const text = await file.slice(i, i + (block * 4) / 3).text();
+    check(/^[A-Za-z0-9+/]+={0,2}$/.test(text) && text.length % 4 === 0);
+    parts.push(new Blob([decode(text)]));
+  }
+  return new Blob(parts);
+}
 export async function recover(file, password, kind, v) {
+  if ((await file.slice(0, prefix.length).text()) === prefix)
+    file = await fromText(file);
   const marker = await file.slice(0, 14).text();
   const modern = marker.startsWith("SB2\n");
   const size = modern ? Number(marker.slice(4)) : file.size;

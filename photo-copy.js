@@ -44,32 +44,22 @@ export async function copyPhoto(file, notify) {
  <div class="row"><h2>${mobile ? "Save to Photos" : "Save a copy"}</h2><button aria-label="Close">×</button></div>
  <p role="status">${mobile ? "<strong>Press and hold the photo below.</strong> Choose Save to Photos or Save Image in the menu." : "Download a JPEG to your device."}</p>
  <img alt="Photo to save">
- <p class="hint"></p>
  <p>This copy is outside your private vault and may sync to cloud storage.</p>
- <div class="strip"><button class="primary">Open share sheet</button><a download="Photo.jpg">Download JPEG</a></div>`;
+ ${mobile ? "" : '<div class="strip"><button class="primary">Open share sheet</button><a download="Photo.jpg">Download JPEG</a></div>'}`;
   const url = URL.createObjectURL(file);
-  const retry = dialog.querySelector(".primary");
-  retry.hidden =
-    result === "unsupported" || typeof navigator.share !== "function";
-  const hint = dialog.querySelector(".hint");
-  const help =
-    "If the menu is missing, tap Download JPEG. Open the download in Files, tap Share, then Save Image.";
-  if (mobile) hint.textContent = help;
-  retry.onclick = async () => {
-    retry.disabled = true;
-    const outcome = await offerPhoto(file);
-    retry.disabled = false;
-    if (!dialog.open) return;
-    if (outcome === "unsupported") retry.hidden = true;
-    if (!mobile && outcome === "returned") dialog.close();
-    else
-      hint.textContent =
-        outcome === "returned"
-          ? "Check Photos for the copy. " + help
-          : "Your original is still in SpideyBuilder. " + help;
-  };
+  if (!mobile) {
+    const retry = dialog.querySelector(".primary");
+    retry.hidden = result === "unsupported";
+    retry.onclick = async () => {
+      retry.disabled = true;
+      const outcome = await offerPhoto(file);
+      retry.disabled = false;
+      if (outcome === "returned") dialog.close();
+    };
+    dialog.querySelector("a").href = url;
+  }
   dialog.querySelector("img").src = url;
-  dialog.querySelector("a").href = url;
+
   dialog.querySelector("button").onclick = () => dialog.close();
   dialog.onclose = () => {
     URL.revokeObjectURL(url);
