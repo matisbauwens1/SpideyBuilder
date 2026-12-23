@@ -1,0 +1,71 @@
+// iPadOS may use a desktop user agent. Do not start a desktop download on capture.
+export function isAppleMobile(device = navigator) {
+  return (
+    /iPhone|iPad|iPod/.test(device.userAgent) ||
+    (/Macintosh/.test(device.userAgent) && device.maxTouchPoints > 1)
+  );
+}
+
+// This function must reach share() without awaiting anything. WebKit may
+// require a fresh user gesture after the encrypted vault write completes.
+export async function offerPhoto(file, device = navigator) {
+  const payload = { files: [file] };
+  try {
+    if (
+      typeof device.share !== "function" ||
+      (device.canShare && !device.canShare(payload))
+    )
+      return "unsupported";
+    if (device.userActivation?.isActive === false) return "retry";
+    await device.share(payload);
+    return "returned"; // iOS doesn't disclose which action was selected.
+  } catch (error) {
+    if (error.name === "AbortError") return "cancelled";
+    return "retry";
+  }
+}
+
+export function asPhotoFile(jpeg) {
+  // No pose, health data or date in the filename or share text.
+  return new File([jpeg], "Photo.jpg", { type: "image/jpeg" });
+}
+
+export async function copyPhoto(file, notify) {
+  const result = await offerPhoto(file);
+  if (result === "cancelled") {
+    notify("Photo kept in SpideyBuilder.");
+    return;
+  }
+  if (result === "returned") return;
+  if (document.hidden) return;
+  const dialog = document.createElement("dialog");
+  dialog.className = "photo-copy";
+  dialog.setAttribute("aria-label", "Save a copy");
+  dialog.innerHTML = `
+ <div class="row"><h2>Save a copy</h2><button aria-label="Close">×</button></div>
+ <p role="status">Saved in SpideyBuilder. ${isAppleMobile() ? "Choose Save Image in the share sheet or hold the photo to save it to Photos." : "Download a JPEG to your device."}</p>
+ <img alt="Photo to save">
+ <p>This copy is outside your private vault and may sync to cloud storage.</p>
+ <div class="strip"><button class="primary">Open share sheet</button><a download="Photo.jpg">Download JPEG</a></div>`;
+  const url = URL.createObjectURL(file);
+  const retry = dialog.querySelector(".primary");
+  retry.hidden = result === "unsupported";
+  retry.onclick = async () => {
+    retry.disabled = true;
+    const outcome = await offerPhoto(file);
+    retry.disabled = false;
+    if (outcome === "returned" || outcome === "cancelled") dialog.close();
+    else
+      dialog.querySelector("p").textContent =
+        "Sharing unavailable. Hold the image to save it or download the JPEG.";
+  };
+  dialog.querySelector("img").src = url;
+  dialog.querySelector("a").href = url;
+  dialog.querySelector("button").onclick = () => dialog.close();
+  dialog.onclose = () => {
+    URL.revokeObjectURL(url);
+    dialog.remove();
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+}
