@@ -1958,32 +1958,70 @@ async function backup(kind) {
     ? await portableBackup(blob, filename)
     : new File([blob], filename, { type: blob.type });
   if (locking) return;
+  const summary =
+    "<p>" +
+    labels[kind] +
+    " · Encrypted · " +
+    Math.ceil(file.size / 1024) +
+    " KB</p><p>" +
+    esc(file.name) +
+    "</p>";
+  if (mobile) {
+    // Prepare before the tap. WebKit needs the clipboard call in a user gesture.
+    let text = await file.text();
+    if (locking) return;
+    popup(
+      "Backup ready",
+      summary +
+        "<p>Copy the encrypted backup to save it with Shortcuts. The clipboard may sync to nearby Apple devices. Your passphrase stays out of the copy.</p>" +
+        '<button class="primary" type="button" id="copyBackup">Copy encrypted backup</button>' +
+        '<p role="status" id="copyStatus">Copying alone does not save a file.</p>' +
+        '<textarea readonly hidden id="manualCopy" aria-label="Encrypted backup" wrap="off" style="width:100%;font-size:16px" rows="3"></textarea>' +
+        '<a hidden id="runBackup" style="color:var(--blue);text-decoration:underline" href="shortcuts://run-shortcut?name=Save%20SpideyBuilder">Run Save SpideyBuilder</a>' +
+        "<details><summary>Set up the shortcut once</summary><p>In Shortcuts, create a shortcut named <b>Save SpideyBuilder</b>. Add Get Clipboard, Set Name (SpideyBuilder.txt), then Save File with Ask Where to Save on. Save the shortcut. Return here and copy the backup again before running it.</p></details>" +
+        "<p>Choose On My iPhone and keep older backups until the new one passes Verify. Then copy something harmless to replace the clipboard.</p>",
+      () => {},
+      "Done",
+      false,
+    );
+    const copy = $("#copyBackup"),
+      status = $("#copyStatus"),
+      manual = $("#manualCopy"),
+      shortcut = $("#runBackup");
+    copy.onclick = async () => {
+      if (locking || !text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        if (!modal.open || locking) return;
+        status.textContent =
+          "Copied. Run your shortcut now before copying anything else. The backup still needs to be saved and verified.";
+        shortcut.hidden = false;
+      } catch {
+        if (!modal.open || locking) return;
+        manual.hidden = false;
+        manual.value = text;
+        manual.focus();
+        manual.select();
+        status.textContent =
+          "Automatic copy unavailable. Select all the backup text and choose Copy, then run your shortcut.";
+      }
+    };
+    modal.addEventListener(
+      "close",
+      () => {
+        copy.onclick = null;
+        text = "";
+        manual.value = "";
+      },
+      { once: true },
+    );
+    return;
+  }
   const url = URL.createObjectURL(file);
-  const canSend =
-    mobile &&
-    typeof navigator.share === "function" &&
-    (!navigator.canShare || navigator.canShare({ files: [file] }));
   popup(
     "Backup ready",
-    "<p>" +
-      labels[kind] +
-      " · Encrypted · " +
-      Math.ceil(file.size / 1024) +
-      " KB</p><p>" +
-      esc(file.name) +
-      "</p>" +
-      (canSend
-        ? '<button type="button" class="primary" id="sendBackup">Save to Files</button><p>In the menu, select Save to Files → On My iPhone → Save.</p>'
-        : "") +
-      '<a style="display:block;padding:14px 0;color:var(--blue);text-decoration:underline" id="backupLink">Download ' +
-      (mobile ? "encrypted .txt" : ".sb") +
-      "</a>" +
-      '<p id="fileStatus" role="status">' +
-      (mobile
-        ? "The text file contains your encrypted backup. Keep it unchanged. If sharing is blank, press and hold the download link and choose Download Linked File if available. "
-        : "") +
-      "Check Files → Browse → Downloads. Downloads may sync to iCloud.</p>" +
-      "<p>Choose Done, then use Verify in Backups & export to check the saved file. Keep your passphrase separately.</p>",
+    summary +
+      '<a style="display:block;padding:14px 0;color:var(--blue);text-decoration:underline" id="backupLink">Download .sb</a><p>Check Downloads. Choose Done, then use Verify in Backups & export to check the saved file. Keep your passphrase separately.</p>',
     () => {},
     "Done",
     false,
@@ -1996,33 +2034,14 @@ async function backup(kind) {
     () => {
       URL.revokeObjectURL(url);
       anchor.removeAttribute("href");
-      const btn = modal.querySelector("#sendBackup");
-      if (btn) btn.onclick = null;
     },
     { once: true },
   );
-  if (canSend) {
-    const send = $("#sendBackup"),
-      status = $("#fileStatus");
-    send.onclick = async () => {
-      send.disabled = true;
-      try {
-        await navigator.share({ files: [file] });
-        status.textContent =
-          "Check Files for " + file.name + ". Use Verify to confirm the copy.";
-      } catch {
-        status.textContent =
-          "Save not confirmed. Press and hold the download link, then check Files → Browse → Downloads.";
-      } finally {
-        send.disabled = false;
-      }
-    };
-  }
 }
 function restore(kind, verifyOnly = false) {
   popup(
     (verifyOnly ? "Verify · " : "Restore · ") + labels[kind],
-    "<p>Choose an encrypted .sb or .sb.txt backup. For older files, choose Health & photos for SB-A, or Intimacy for SB-B.</p><input required type=file id=file>" +
+    `<p>Choose an encrypted .sb or .txt backup. For older files, choose Health & photos for SB-A, or Intimacy for SB-B.</p><input type=file id=file><details><summary>Or paste an encrypted backup</summary><textarea id="pastedBackup" aria-label="Paste encrypted backup" rows="3" wrap="off" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="width:100%;font-size:16px"></textarea></details>` +
       field(
         "Original passphrase",
         "secret",
@@ -2032,7 +2051,11 @@ function restore(kind, verifyOnly = false) {
       ),
     async () => {
       const state = verifyOnly ? null : await snapshot(kind);
-      const file = $("#file").files[0];
+      const selected = $("#file").files[0],
+        pasted = $("#pastedBackup").value.trim();
+      if (!!selected === !!pasted)
+        throw Error("Choose one file or paste one encrypted backup.");
+      const file = selected || new Blob([pasted]);
       const restored = await recover(file, get("secret"), kind, vault);
       if (locking) return;
       const d = restored.health;
@@ -2075,6 +2098,14 @@ function restore(kind, verifyOnly = false) {
     },
     verifyOnly ? "Verify without restoring" : "Verify & review",
     false,
+  );
+  const pastedField = $("#pastedBackup");
+  modal.addEventListener(
+    "close",
+    () => {
+      pastedField.value = "";
+    },
+    { once: true },
   );
 }
 async function backupPanel() {

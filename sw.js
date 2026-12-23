@@ -1,6 +1,6 @@
 const scope = self.registration.scope;
 const prefix = "sb-shell-" + scope + "-";
-const cacheName = prefix + "4";
+const cacheName = prefix + "5";
 const urls = new Set(
   "180.png 192.png 32.png 512.png app.js app.webmanifest archive.js camera.js index.html insights.js intimacy.js model.js photo-copy.js reorder.js security.js storage.js style.css vault.js"
     .split(" ")

@@ -130,8 +130,15 @@ async function fromText(file) {
   return new Blob(parts);
 }
 export async function recover(file, password, kind, v) {
-  if ((await file.slice(0, prefix.length).text()) === prefix)
-    file = await fromText(file);
+  const start = await file.slice(0, 32).text();
+  if (/^\s*SB2-TEXT\s/.test(start)) {
+    // A clipboard or text editor may add CRLFs, line wraps or a final newline.
+    const normalized = (await file.text())
+      .trim()
+      .replace(/^SB2-TEXT\s+/, "")
+      .replace(/\s/g, "");
+    file = await fromText(new Blob([prefix, normalized]));
+  }
   const marker = await file.slice(0, 14).text();
   const modern = marker.startsWith("SB2\n");
   const size = modern ? Number(marker.slice(4)) : file.size;
